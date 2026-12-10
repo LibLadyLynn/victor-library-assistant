@@ -1,2 +1,14 @@
-victor_brain.json
+# Real catalog data and generated snapshots belong off GitHub.
 catalog.csv
+victor_brain.json
+victor_brain.json.tmp
+sample-brain.json
+sample-brain.json.tmp
+
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.DS_Store
+Thumbs.db
