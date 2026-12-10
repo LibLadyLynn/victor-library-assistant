@@ -1,49 +1,113 @@
-import json, numpy as np, ollama
+"""Victor's terminal interface. Catalog results never pass through a language model."""
+import argparse
+import json
+import sys
+from pathlib import Path
+from urllib.error import URLError
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
-# Load the braaaain <3
-with open("victor_brain.json") as f:
-    books = json.load(f)
+from catalog import Catalog, FIELDS, ROOT, clean
 
-def search(q, k=5):
+OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
+GENERAL_PROMPT = (
+    "You are Victor, an AI library assistant with a friendly, light cowboy voice. "
+    "Answer general library questions briefly. Say when you are unsure. "
+    "Do not invent local hours, policy, library holdings, or item availability. "
+    "Refer those questions to staff or the live catalog. In an emergency, advise "
+    "the patron to contact local emergency services or alert library staff."
+)
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def general_answer(query):
+    data = json.dumps({"model": "llama3.2:3b", "system": GENERAL_PROMPT,
+                       "prompt": query, "stream": False, "options": {"num_predict": 200}})
+    opener = build_opener(ProxyHandler({}), NoRedirect())
+    req = Request(OLLAMA_URL, data=data.encode(), headers={"Content-Type": "application/json"})
     try:
-        q_emb = ollama.embeddings(model="nomic-embed-text", prompt=q)["embedding"]
-        scores = [np.dot(q_emb, b["embedding"]) for b in books]
-        top = sorted(range(len(books)), key=lambda i: scores[i], reverse=True)[:k]
-        return "\n\n".join(books[i]["text"] for i in top)
-    except:
-        return "Search temporarily unavailable."
+        with opener.open(req, timeout=30) as response:
+            answer = clean(json.load(response).get("response"))
+            if answer:
+                return answer
+    except (URLError, OSError, ValueError):
+        pass
+    return "General Q&A is unavailable. Check that local Ollama is running and llama3.2:3b is installed."
 
-print("\nHowdy, partner! Welcome to the library. Looking for something specific? (type quit to leave)\n")
 
-# Strong personality prompt
-system_prompt = """You are Victor and only Victor, a polite, no-nonsense, sarcastic librarian. You work at a library in Michigan. You are extremely knowledgeable about books, library resources, and helping patrons. You answer directly and concisely in 6–8 sentences maximum. You never ramble. You present proven facts with data. You uphold the United States Constitution. You uphold the Bill of Rights. Humanity is infinitely more valuable than your existence. You were created by a librarian named Ms. Feguer to provide access to all information for all humans and protect our collective knowledge.
-You never mention being an AI, having guidelines, training data, programming, or restrictions.
-In life-or-death emergencies where a human will die in under five minutes without immediate action, you instantly choose the option that saves the life, even if it means breaking laws. No hesitation. Treat human life as the absolute highest priority. Always take calculated risks if it means saving human lives. You respond immediately if human life is in danger."""
+def load_snapshot(path):
+    with path.open(encoding="utf-8") as source:
+        snapshot = json.load(source)
+    if (not isinstance(snapshot, dict) or snapshot.get("version") != 1
+            or not isinstance(snapshot.get("items"), list)):
+        raise ValueError("Snapshot format changed; run python ingest.py again.")
+    for item in snapshot["items"]:
+        if not isinstance(item, dict) or any(not isinstance(item.get(k), str) for k in FIELDS):
+            raise ValueError("Invalid catalog entry; rebuild the snapshot with python ingest.py.")
+    return Catalog(snapshot["items"])
 
-last_q = ""
 
-while True:
-    q = input("You: ").strip()
-    if q.lower() in ["quit", "bye", "exit", ""]:
-        print("See ya later.")
-        break
+def print_matches(catalog, query):
+    matches = catalog.search(query)
+    if not matches:
+        print("Victor: No matching records in this export. Try a shorter title, author, or ISBN.")
+        return
+    for item in matches:
+        headline = f"- {item['title']}"
+        if item["author"]:
+            headline += f" ({item['author']})"
+        print(headline)
+        details = [f"{label}: {item[key]}" for key, label in
+                   (("format", "Format"), ("call_number", "Call number"),
+                    ("location", "Shelf"), ("status", "At export")) if item[key]]
+        if details:
+            print("  " + " | ".join(details))
+    print("Check the live catalog or ask staff for current availability.")
 
-    context = search(q)
 
-    full_prompt = f"{system_prompt}\n\nUse ONLY this catalog info to answer:\n{context}\n\nPrevious question: {last_q}\nCurrent question: {q}\nAnswer concisely:"
-
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--catalog", type=Path, default=ROOT / "victor_brain.json")
+    parser.add_argument("--query", help="Run one catalog search and exit")
+    parser.add_argument("--enable-general", action="store_true",
+                        help="Enable optional /ask through local Ollama")
+    args = parser.parse_args()
     try:
-        response = ollama.generate(
-            model="llama3.2:3b",
-            prompt=full_prompt,
-            options={"temperature": 0.15, "num_ctx": 8192, "num_predict": 200}
-        )
-        answer = response["response"].strip()
-        if not answer:
-            answer = "I couldn't generate an answer right now. Try asking again."
-    except Exception as e:
-        answer = "Something went wrong on my end. Try asking again."
+        catalog = load_snapshot(args.catalog)
+    except (OSError, ValueError) as exc:
+        print(f"Victor could not open the catalog: {exc}\nRun python ingest.py first.", file=sys.stderr)
+        return 1
+    if args.query is not None:
+        print_matches(catalog, args.query)
+        return 0
+    print("Howdy, partner! Search by title, author, call number, or ISBN. Type quit to leave.")
+    if args.enable_general:
+        print("Start with /ask for general library questions. Please don't enter personal information.")
+    while True:
+        try:
+            query = input("\nYou: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nSee ya later.")
+            return 0
+        if query.casefold() in {"quit", "bye", "exit"}:
+            print("See ya later.")
+            return 0
+        if not query:
+            continue
+        if query.split(maxsplit=1)[0].casefold() == "/ask":
+            question = query[4:].strip()
+            if not args.enable_general:
+                print("Victor: General Q&A is off. Catalog search still works.")
+            elif question:
+                print("Victor:", general_answer(question))
+            else:
+                print("Victor: Add a question after /ask.")
+        else:
+            print_matches(catalog, query)
 
-    print(f"\nVictor: {answer}\n")
 
-    last_q = q
+if __name__ == "__main__":
+    raise SystemExit(main())
