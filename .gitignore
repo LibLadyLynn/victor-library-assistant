@@ -12,3 +12,7 @@ venv/
 .env
 .DS_Store
 Thumbs.db
+mock-brain.json
+mock-brain.json.tmp
+reed-city-catalog.json
+reed-city-catalog.json.staging

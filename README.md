@@ -1,27 +1,28 @@
 # Victor: a local library catalog assistant
 
-Victor is a small-library project by Kristie Feguer, a Michigan librarian. He helps patrons find catalog records and shelf locations, with a little cowboy charm.
+Victor is a small-library project by Kristie Feguer, a Michigan librarian. He helps find catalog records and shelf locations, with a little cowboy charm.
 
-## Try catalog search
+## Try the fictional Northwind Library System
 
-You need Python 3.10 or newer and a catalog export. Catalog search runs locally without an AI model or extra Python packages.
+You need Python 3.10 or newer. The demo has 208 invented holdings across Central, Harbor Branch, and Pine Hill Branch. Some titles are real; branches, copies, formats, and locations are illustrative. This is not a real library export.
 
-1. Put your library's CSV beside the scripts and name it `catalog.csv`.
-2. Run `python ingest.py` to build a searchable snapshot.
-3. Run `python ask.py` and type a title, author, call number, or ISBN. Try adding `DVD` or `audiobook` to a title.
+```sh
+python ingest.py examples/northwind-catalog.csv --output mock-brain.json
+python victor_chat.py --catalog mock-brain.json --label "Northwind mock catalog"
+```
 
-On Windows, you can double-click `setup.bat` and then `run_victor.bat`. On macOS or Linux, use `python3` if that is the name of your Python command. For one lookup: `python ask.py --query "The Frozen River"`.
+Try “Do you have anything by Jane Austen?”, “Pride and Prejudice audiobook”, or “Where is it?” The snapshot does not show live availability.
 
-No export handy? Try the example without overwriting your own snapshot: `python ingest.py examples/sample-catalog.csv --output sample-brain.json` then `python ask.py --catalog sample-brain.json --query Austen`.
+## Try Tabletop Victor
 
-Victor reads the actual catalog fields, including `Title`, `Call #`, `Shelf Location`, and `Type`. It shows matching records as written, not a model's guess. Availability is a snapshot from the CSV, not the live catalog. Rerun the importer after each export. If a record doesn't appear, try fewer words or check the live catalog with staff.
+After building the mock snapshot above, run `python tabletop.py` and open `http://127.0.0.1:8765` on the same computer. Typing works without a microphone. The **Read reply aloud** button uses a local English voice if the browser has one. For a first physical build, use the laptop or a spare display, the built-in speaker, and a cardboard frame around the display, without blocking its vents. No motors, camera, or always-listening microphone.
 
-## Optional local AI
+## Use your own catalog privately
 
-For general library questions, install and start Ollama, then run `ollama pull llama3.2:3b`. Start Victor with `python ask.py --enable-general` and type `/ask` followed by your question. Catalog searches still use the CSV; only questions explicitly entered with `/ask` go to Ollama on this computer. Answers can be wrong. Leave this mode off for a catalog-only station.
+Run `python ingest.py path/to/your-export.csv` and then `python victor_chat.py`. For straight search without a conversational prompt, use `python ask.py` or `python ask.py --query "The Frozen River"`.
 
-## Before a patron pilot
+Use a patron-facing export only. Never include borrower, checkout history, staff, or other private records. Keep real exports and generated snapshots local. Git ignore rules do not remove previously committed files. Check results in the live catalog before relying on them.
 
-Use a public-facing export and keep the real CSV and the generated snapshot on your library's computer. Ignoring a file in Git does not remove one that has already been committed. The snapshot importer retains only catalog fields needed for search and display. Victor does not write a conversation history; the terminal can still show previous input, so reset the session between patrons. Check shelf locations, item formats and the library's accessibility and privacy requirements before using it on a public workstation.
+Optional general Q&A: start local Ollama with `llama3.2:3b` installed and pass `--enable-general` to `victor_chat.py`. General replies are AI-generated and can be wrong. Catalog results come from the snapshot, not the model. Tabletop runs in catalog-only mode.
 
-Run the automated checks with `python -m unittest discover -s tests -v`.
+Run the catalog tests with `python -m unittest discover -s tests -v`.
