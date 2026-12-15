@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tabletop Victor</title>
+<style>
+body{margin:0;background:#171d24;color:#fff7e5;font:1.125rem system-ui,sans-serif}
+main{max-width:38rem;margin:auto;padding:1.5rem}
+.face{max-width:16rem;margin:auto;display:block;color:#ffcb72}
+h1{text-align:center;margin:.5rem}
+label{display:block;margin-bottom:.4rem}
+input,button{font:inherit;padding:.6rem;border:2px solid #ffcb72;border-radius:.45rem}
+input{box-sizing:border-box;width:100%;background:#fff7e5;color:#171d24}
+button{background:#ffcb72;color:#171d24;margin:.5rem .25rem 0 0}
+button:disabled{opacity:.65}
+:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#reply{white-space:pre-wrap;min-height:5rem;padding:1rem;background:#283440;border-radius:.5rem}
+</style>
+<main>
+<svg class="face" viewBox="0 0 240 165" aria-hidden="true">
+ <path fill="currentColor" d="M30 60h180a8 8 0 0 1 0 16H30a8 8 0 0 1 0-16Zm32 0 12-45 46 13 46-13 12 45z"/>
+ <rect x="53" y="76" width="134" height="81" rx="24" fill="#fff7e5"/>
+ <circle cx="92" cy="111" r="7" fill="#171d24"/><circle cx="148" cy="111" r="7" fill="#171d24"/>
+ <path d="M103 132q17 16 34 0" stroke="#171d24" stroke-width="5" fill="none" stroke-linecap="round"/>
+</svg>
+<h1>Victor</h1>
+<p>Local catalog demo. No live availability. Don’t enter personal information.</p>
+<form id="ask">
+<label for="question">Ask Victor for a title, author, or ISBN</label>
+<input id="question" maxlength="300" required autocomplete="off" placeholder="Do you have anything by Jane Austen?">
+<button id="submit" type="submit">Ask Victor</button>
+<button id="speak" type="button">Read reply aloud</button>
+</form>
+<p id="reply" role="status">Howdy! What can I help you find?</p>
+<p id="voice-status" role="status"></p>
+</main>
+<script>
+const form=document.querySelector('#ask'), q=document.querySelector('#question');
+const reply=document.querySelector('#reply'), submit=document.querySelector('#submit');
+const voiceStatus=document.querySelector('#voice-status');
+form.addEventListener('submit',async e=>{
+ e.preventDefault();
+ submit.disabled=true;
+ try {
+  const response=await fetch('/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q.value})});
+  if(!response.ok) throw Error();
+  reply.textContent=(await response.json()).reply;
+  q.select();
+ } catch {reply.textContent='Victor could not read the catalog. Try again.'}
+ finally{submit.disabled=false;q.focus()}
+});
+document.querySelector('#speak').addEventListener('click',()=>{
+ const voice=window.speechSynthesis?.getVoices().find(v=>v.localService&&v.lang.toLowerCase().startsWith('en'));
+ if(!voice){voiceStatus.textContent='No local English voice is available in this browser.';return}
+ voiceStatus.textContent='';
+ const words=new SpeechSynthesisUtterance(reply.textContent);
+ words.voice=voice;
+ speechSynthesis.cancel();
+ speechSynthesis.speak(words);
+});
+</script>
+</html>

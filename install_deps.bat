@@ -1,7 +1,9 @@
 @echo off
-python -m ensurepip
-python -m pip install --upgrade pip
-python -m pip install ollama numpy
-echo.
-echo All done! You can close this window now.
+python --version
+if errorlevel 1 (
+  echo Install Python and make sure it is on your PATH.
+  pause
+  exit /b 1
+)
+echo Catalog search does not require additional Python packages.
 pause
