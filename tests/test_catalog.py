@@ -60,6 +60,64 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("At export: Out", result.stdout)
         self.assertIn("current availability", result.stdout)
 
+    def test_conversational_launcher_clues(self):
+        run = subprocess.run(
+            [sys.executable, str(ROOT / "victor_chat.py"), "--catalog", str(self.snapshot)],
+            input=("Do we have the frozen river\nfrozen\nblue cover\n"
+                   "blue cover, frozen river Paris\n"
+                   "I think it was something with river and Lawhon audiobook\nquit\n"),
+            text=True, capture_output=True, check=True,
+        )
+        _, holdings, options, color_only, partial, mixed, _ = run.stdout.split("You: ")
+        self.assertIn("FIC THA", holdings)
+        self.assertIn("CD LAW", holdings)
+        self.assertNotIn("DVD FRO", holdings)
+        self.assertIn("DVD FRO", options)
+        self.assertIn("CD LAW", options)
+        self.assertIn("catalog doesn’t have cover-color data", color_only)
+        self.assertIn("Do you remember", color_only)
+        self.assertIn("some of your clues", partial)
+        self.assertIn("CD LAW", partial)
+        self.assertIn("CD LAW", mixed)
+        self.assertNotIn("FIC THA", mixed)
+
+    def test_format_followup_and_fresh_browse(self):
+        self.source.write_text(CSV + (
+            "Media,DVD MIN,A Minecraft Movie,901,,11: DVD,Active,Active,In,,\n"
+            "Stacks,FIC MIN,Minecraft worlds,902,,2: Adult Fiction,Active,Active,In,,\n"
+            "Stacks,SCI 001,What to know about rocks,903,,2: Adult Fiction,Active,Active,In,,\n"
+        ), encoding="utf-8")
+        build_snapshot(self.source, self.snapshot)
+        run = subprocess.run(
+            [sys.executable, str(ROOT / "victor_chat.py"), "--catalog", str(self.snapshot)],
+            input="What dvd do you have?\nWhat about minecraft?\nWhat dvd do you have?\nAll DVDs\nquit\n",
+            text=True, capture_output=True, check=True,
+        )
+        _, browse, topic, narrowed, all_dvds, _ = run.stdout.split("You: ")
+        self.assertIn("DVD FRO", browse)
+        self.assertIn("DVD MIN", browse)
+        self.assertNotIn("FIC MIN", browse)
+        self.assertIn("DVD MIN", topic)
+        self.assertIn("FIC MIN", topic)
+        self.assertNotIn("SCI 001", topic)
+        self.assertIn("DVD MIN", narrowed)
+        self.assertNotIn("DVD FRO", narrowed)
+        self.assertNotIn("FIC MIN", narrowed)
+        self.assertIn("in general", narrowed)
+        self.assertIn("DVD FRO", all_dvds)
+
+    def test_private_account_does_not_call_model(self):
+        from unittest.mock import patch
+        from victor_chat import Victor
+        victor = Victor(self.catalog, "test snapshot", True)
+        with patch("victor_chat.general_answer", side_effect=AssertionError("model called")):
+            for query in ("What is my checkout history?", "/ask my card number is 123456789",
+                          "email me at canary@example.org"):
+                result = victor.reply(query)
+                self.assertIn("official library account page", result)
+                self.assertNotIn("123456789", result)
+                self.assertNotIn("canary@example.org", result)
+
     def test_old_snapshot_requires_rebuild(self):
         self.snapshot.write_text(json.dumps([{"text": "old"}]), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "ingest"):

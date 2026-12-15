@@ -51,10 +51,20 @@ def load_snapshot(path):
 
 
 def print_matches(catalog, query):
-    matches = catalog.search(query)
+    matches, certainty, cover_clue = catalog.discover(query)
+    if cover_clue:
+        print("Victor: This catalog export doesn't include cover colors, so I can't verify that clue.")
     if not matches:
-        print("Victor: No matching records in this export. Try a shorter title, author, or ISBN.")
+        print("Victor: I couldn't find a match from those clues. Do you remember a word from the title, part of the author's name, or what it was about?")
         return
+    if certainty == "partial":
+        print("Victor: These match some of your keywords, but I'm not sure they're the one you mean.")
+    elif certainty == "clues" or len({item["title"].casefold() for item in matches}) > 1:
+        print("Victor: Here are a few possibilities. Do any of these look right?")
+    elif len(matches) > 1:
+        print("Victor: I found more than one catalog record for that title.")
+    else:
+        print("Victor: I found this in the catalog.")
     for item in matches:
         headline = f"- {item['title']}"
         if item["author"]:
@@ -65,6 +75,8 @@ def print_matches(catalog, query):
                     ("location", "Shelf"), ("status", "At export")) if item[key]]
         if details:
             print("  " + " | ".join(details))
+    if cover_clue or certainty == "partial":
+        print("Do you remember another title word or part of the author's name?")
     print("Check the live catalog or ask staff for current availability.")
 
 
@@ -83,7 +95,7 @@ def main():
     if args.query is not None:
         print_matches(catalog, args.query)
         return 0
-    print("Howdy, partner! Search by title, author, call number, or ISBN. Type quit to leave.")
+    print("Howdy, partner! Tell me a title, author, call number, ISBN, or a few words you remember. Type quit to leave.")
     if args.enable_general:
         print("Start with /ask for general library questions. Please don't enter personal information.")
     while True:
