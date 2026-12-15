@@ -121,6 +121,7 @@ class Victor:
             return describe(self.last_items[:1], self.label)
         if q.casefold().startswith("/ask "):
             return self.general(q[5:].strip())
+        q = re.sub(r"[, ]+please[?.! ]*$", "", q, flags=re.I)
         request = BROWSE_REQUEST.fullmatch(q)
         requested_format = format_key(request["label"]) if request else ""
         known_format = requested_format in self.catalog.format_keys or requested_format in {"audio", "dvd", "hardcover", "ebook", "large print", "graphic novel", "music cd"}

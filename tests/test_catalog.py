@@ -137,7 +137,7 @@ class CatalogTests(unittest.TestCase):
         self.assertIn("DVD NEW", general)
         self.assertNotIn("GEN 001", general)
         self.assertIn("DVD FRO", victor.reply("what DVDs do you have?"))
-        new = victor.reply("give me a list of new DVDs")
+        new = victor.reply("New DVDs please")
         self.assertIn("DVD NEW", new)
         for miss in ("DVD FRO", "DVD MIN", "FIC MIN", "GEN 001"):
             self.assertNotIn(miss, new)
