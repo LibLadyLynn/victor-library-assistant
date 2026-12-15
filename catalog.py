@@ -83,12 +83,38 @@ def format_matches(item, modifier):
     fmt = words(item["format"])
     if modifier == "audio":
         return any(w in fmt for w in ("audio", "audiobook", "audiobooks", "cd"))
-    return modifier in fmt
+    if modifier in {"dvd", "hardcover"}:
+        return modifier in fmt
+    key = base_format_key(item["format"])
+    if modifier == "graphic novel":
+        return key == modifier or key.endswith(" graphic novel")
+    return key == modifier
+
+
+def format_key(label):
+    key = " ".join(words(label))
+    aliases = {
+        "dvds": "dvd", "board games": "board game", "stem kits": "stem kit",
+        "magazines": "magazine", "board books": "board book", "headphones": "headphone",
+        "juvenile dvds": "juvenile dvd", "kindle": "kindle e reader", "audiobook": "audio", "audiobooks": "audio",
+        "audio books": "audio", "audio book": "audio", "book on cd": "audio",
+        "books on cd": "audio", "cd audiobook": "audio", "cd audiobooks": "audio",
+        "ebooks": "ebook", "e books": "ebook", "e book": "ebook",
+        "graphic novels": "graphic novel", "large print books": "large print",
+        "music cds": "music cd",
+    }
+    return aliases.get(key, key)
+
+
+def base_format_key(label):
+    normalized = " ".join(words(label))
+    return format_key(normalized[4:] if normalized.startswith("new ") else normalized)
 
 
 class Catalog:
     def __init__(self, items):
         self.items = items
+        self.format_keys = {base_format_key(item["format"]) for item in items if item["format"]}
         self.title_tokens = []
         self.term_index = defaultdict(set)
         self.isbn_index = defaultdict(set)
@@ -130,8 +156,10 @@ class Catalog:
                     -len(set(terms) & set(title)), self.items[i]["title"].casefold(), i)
         return [self.items[i] for i in sorted(hits, key=rank)[:limit]]
 
-    def browse_format(self, modifier, limit=5):
-        return sorted((item for item in self.items if format_matches(item, modifier)),
+    def browse_format(self, modifier, limit=5, new_shelf=False):
+        return sorted((item for item in self.items if format_matches(item, modifier)
+                       and (not new_shelf or (words(item["location"])[:1] == ["new"]
+                            and format_key(" ".join(words(item["location"])[1:])) == modifier))),
                       key=lambda item: item["title"].casefold())[:limit]
 
     def discover(self, query, limit=5):

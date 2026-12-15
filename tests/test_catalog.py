@@ -118,6 +118,54 @@ class CatalogTests(unittest.TestCase):
                 self.assertNotIn("123456789", result)
                 self.assertNotIn("canary@example.org", result)
 
+    def test_format_offer_and_new_dvd_shelf(self):
+        from victor_chat import Victor
+        fixtures = (
+            "Media,DVD MIN,A Minecraft Movie,901,,11: DVD,Active,Active,In,,\n"
+            "New DVD,DVD NEW,Zebra Movie,902,,11: New DVD,Active,Active,In,,\n"
+            "New DVD,FIC MIN,Minecraft Worlds,903,,2: Adult Fiction,Active,Active,In,,\n"
+            "Stacks,GEN 001,General Reference,904,,2: Adult Fiction,Active,Active,In,,\n"
+        )
+        self.source.write_text(CSV + fixtures, encoding="utf-8")
+        build_snapshot(self.source, self.snapshot)
+        victor = Victor(load_snapshot(self.snapshot), "test snapshot", False)
+        victor.reply("What about minecraft?")
+        self.assertIn("DVD MIN", victor.reply("what DVDs do you have?"))
+        self.assertIn("FIC MIN", victor.reply("more on that topic"))
+        general = victor.reply("Format in general")
+        self.assertIn("DVD FRO", general)
+        self.assertIn("DVD NEW", general)
+        self.assertNotIn("GEN 001", general)
+        self.assertIn("DVD FRO", victor.reply("what DVDs do you have?"))
+        new = victor.reply("give me a list of new DVDs")
+        self.assertIn("DVD NEW", new)
+        for miss in ("DVD FRO", "DVD MIN", "FIC MIN", "GEN 001"):
+            self.assertNotIn(miss, new)
+        no_new = Victor(self.catalog, "test snapshot", False)
+        self.assertIn("didn’t find any DVDs on a matching new shelf", no_new.reply("give me a list of new DVDs"))
+        self.assertNotIn("DVD FRO", no_new.reply("give me a list of new DVDs"))
+
+    def test_dynamic_formats_and_new_shelves(self):
+        from victor_chat import Victor
+        fixtures = (
+            "Large Print,LP RIV,River Road,901,,Large Print,Active,Active,In,,\n"
+            "New Large Print,LP NEW,River Moon,902,,New Large Print,Active,Active,In,,\n"
+            "New Puzzle Kit,PK NEW,Mountain Puzzle,903,,Puzzle Kit,Active,Active,In,,\n"
+            "Puzzles,PK OLD,River Puzzle,904,,Puzzle Kit,Active,Active,In,,\n"
+        )
+        self.source.write_text(CSV + fixtures, encoding="utf-8")
+        build_snapshot(self.source, self.snapshot)
+        victor = Victor(load_snapshot(self.snapshot), "test snapshot", False)
+        victor.reply("What about river?")
+        self.assertIn("LP RIV", victor.reply("what large print do you have?"))
+        self.assertNotIn("PK OLD", victor.reply("format in general"))
+        self.assertNotIn("LP RIV", victor.reply("give me a list of new large print"))
+        self.assertIn("LP NEW", victor.reply("give me a list of new large print"))
+        response = victor.reply("show me new puzzle kit")
+        self.assertIn("PK NEW", response)
+        self.assertNotIn("PK OLD", response)
+        self.assertIn("PK OLD", victor.reply("format in general"))
+
     def test_old_snapshot_requires_rebuild(self):
         self.snapshot.write_text(json.dumps([{"text": "old"}]), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "ingest"):

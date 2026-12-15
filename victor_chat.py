@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 from ask import general_answer, load_snapshot
-from catalog import MODIFIERS, ROOT, clean
+from catalog import MODIFIERS, ROOT, clean, format_key, format_matches
 
 HELLO = re.compile(r"^(?:hi|hello|hey|howdy|good (?:morning|afternoon|evening))(?: there| victor| partner)?[!. ]*$", re.I)
 THANKS = re.compile(r"^(?:thanks|thank you|thanks so much|ty)(?: victor)?[!. ]*$", re.I)
@@ -30,6 +30,14 @@ PRIVATE_INPUT = re.compile(
     r"|\b(?:library card|barcode|card number|pin|password)\s*(?:is|:|#)\s*\S+"
     r"|\b(?:\d[ -]?){8,}\d\b|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b", re.I,
 )
+
+FORMAT_IN_GENERAL = re.compile(r"^(?:the |that )?format in general[?.! ]*$", re.I)
+MORE_ON_TOPIC = re.compile(r"^more on (?:that|this|the) topic[?.! ]*$", re.I)
+BROWSE_REQUEST = re.compile(
+    r"^(?:(?:please )?(?:give me|show me|list|browse|what|which)(?: a list of)?\s+|all\s+)?"
+    r"(?:the |all |any )?(?P<new>new\s+)?(?P<label>.+?)(?:\s+(?P<broad>in general)|\s+do (?:you|we) have)?[?.! ]*$", re.I,
+)
+
 
 def lookup(catalog, raw):
     q = re.sub(r"^(?:what|how) about\s+", "", clean(raw), flags=re.I).strip(" ?!.\"")
@@ -63,7 +71,7 @@ def lookup(catalog, raw):
 def describe(items, label, certainty="direct", cover=False):
     prefix = f"I found this in the {label}:" if len(items) == 1 else f"Here are the closest matches in the {label}:"
     if certainty == "partial":
-        prefix = "These match some of your clues, but they might not be the book you mean:"
+        prefix = "These match some of your clues, but they might not be the title you mean:"
     rows = ["The catalog doesn’t have cover-color data, so I can’t verify that clue."] if cover else []
     rows.append(prefix)
     for item in items:
@@ -85,6 +93,7 @@ class Victor:
         self.catalog, self.label, self.enable_general = catalog, label, enable_general
         self.last_items = []
         self.last_topic = ''
+        self.last_format = None
 
     def general(self, question):
         if not self.enable_general:
@@ -94,10 +103,12 @@ class Victor:
     def reply(self, q):
         if q.casefold().strip(" ?!.") in {"reset", "clear", "new search"}:
             self.last_topic = ""
+            self.last_format = None
             self.last_items = []
             return "I’ve cleared the current search. What can I help you find?"
         if PRIVATE_INPUT.search(q) and not re.fullmatch(r"\s*ISBN(?:-1[03])?\s*:?\s*[0-9Xx -]+\s*", q, re.I):
             self.last_topic = ""
+            self.last_format = None
             self.last_items = []
             return "I don’t handle private account information here. Use the official library account page or ask staff."
         if HELLO.fullmatch(q):
@@ -110,27 +121,53 @@ class Victor:
             return describe(self.last_items[:1], self.label)
         if q.casefold().startswith("/ask "):
             return self.general(q[5:].strip())
+        request = BROWSE_REQUEST.fullmatch(q)
+        requested_format = format_key(request["label"]) if request else ""
+        known_format = requested_format in self.catalog.format_keys or requested_format in {"audio", "dvd", "hardcover", "ebook", "large print", "graphic novel", "music cd"}
+        if request and request["new"] and known_format:
+            self.last_topic = ""
+            self.last_format = requested_format
+            items = self.catalog.browse_format(requested_format, new_shelf=True)
+            self.last_items = items
+            label = request["label"]
+            if not items:
+                return f"I didn’t find any {label} on a matching new shelf in this snapshot. You can ask for {label} in general."
+            return "Here are some titles from the matching new shelf in the catalog snapshot:\n" + describe(items, self.label)
+        if MORE_ON_TOPIC.fullmatch(q):
+            if not self.last_topic:
+                return "What topic or title should I look for?"
+            items, certainty, _ = self.catalog.discover(self.last_topic)
+            self.last_items = items
+            if not items:
+                return "I didn’t find any more matches for that topic in this snapshot."
+            return "Here’s what I found on that topic across formats:\n" + describe(items, self.label, certainty)
         followup = FORMAT_QUESTION.fullmatch(q)
-        if followup:
-            modifier = MODIFIERS[followup[1].casefold()]
-            browse = q.casefold().startswith(("all ", "browse ")) or "in general" in q.casefold()
+        format_in_general = FORMAT_IN_GENERAL.fullmatch(q)
+        if followup or format_in_general or (known_format and request and not request["new"]):
+            modifier = MODIFIERS[followup[1].casefold()] if followup else (self.last_format if format_in_general else requested_format)
+            if not modifier:
+                return "Which format would you like to browse: DVDs or audiobooks?"
+            browse = bool(format_in_general) or q.casefold().startswith(("all ", "browse ")) or "in general" in q.casefold()
+            self.last_format = modifier
             if self.last_topic and not browse:
-                items, certainty, _ = self.catalog.discover(f"{self.last_topic} {modifier}")
+                matches, certainty, _ = self.catalog.discover(self.last_topic, limit=len(self.catalog.items))
+                items = [item for item in matches if format_matches(item, modifier)][:5]
                 if items:
                     self.last_items = items
-                    return describe(items, self.label, certainty) + "\nWant more on that topic or examples of that format in general?"
-                return "I didn't find that topic in this format in the catalog snapshot. Want to browse this format in general?"
+                    return "Here’s what I found on that topic in this format.\n" + describe(items, self.label, certainty) + "\nWant more on that topic or examples of that format in general?"
+                return "I didn’t find that topic in this format in the catalog snapshot. Want to browse this format in general?"
             self.last_topic = ""
             items = self.catalog.browse_format(modifier)
             self.last_items = items
             if not items:
-                return "I didn't find any items in that format in the catalog snapshot."
+                return "I didn’t find any items in that format in the catalog snapshot."
             return "Here are some examples in that format.\n" + describe(items, self.label)
         found, requested, certainty, cover = lookup(self.catalog, q)
         if found:
             self.last_items = found
             topic = re.sub(r"^(?:what|how) about\s+", "", q, flags=re.I)
             self.last_topic = FIND.sub("", topic).strip(" ?!.")[:120]
+            self.last_format = None
             return describe(found, self.label, certainty, cover)
         if not requested and (GENERAL.search(q) or "interlibrary loan" in q.casefold()):
             return self.general(q)
